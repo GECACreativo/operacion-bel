@@ -71,10 +71,16 @@ export async function renombrarUnidad(id: string, nombre: string) {
 export interface ClaveAsignada { correo: string; nombre?: string; estado: 'creado' | 'actualizado' | 'error'; clave?: string; detalle?: string }
 
 /** Plan B sin correo: asigna contraseñas temporales (una distinta por persona, o la misma si se indica). Se muestran una sola vez. */
-export async function asignarClavesTemporales(correos: string[], clave?: string) {
-  const { data, error } = await supabase.functions.invoke('claves-temporales', { body: { correos, clave: clave || null } })
-  if (error) throw new Error(error.message)
-  return data.resultados as ClaveAsignada[]
+/** Asigna contraseñas temporales. Envía en lotes de 40 (el servidor acepta hasta 100 por llamada). */
+export async function asignarClavesTemporales(correos: string[], clave?: string, alAvanzar?: (hechos: number) => void) {
+  const todos: ClaveAsignada[] = []
+  for (let i = 0; i < correos.length; i += 40) {
+    const { data, error } = await supabase.functions.invoke('claves-temporales', { body: { correos: correos.slice(i, i + 40), clave: clave || null } })
+    if (error) throw new Error(`${error.message}${todos.length ? ` (ya se asignaron ${todos.length} antes del error)` : ''}`)
+    todos.push(...(data.resultados as ClaveAsignada[]))
+    alAvanzar?.(todos.length)
+  }
+  return todos
 }
 
 // ───────── Misiones fuera del objetivo (se ocultan de la ruta sin borrar avance) ─────────

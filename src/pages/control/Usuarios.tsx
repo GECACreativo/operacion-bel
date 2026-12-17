@@ -193,6 +193,7 @@ function ClavesTemporales({ correos, alTerminar, alCerrar }: { correos: string[]
   const [error, setError] = useState<string | null>(null)
   const [trabajando, setTrabajando] = useState(false)
   const [copiado, setCopiado] = useState<string | null>(null)
+  const [hechos, setHechos] = useState(0)
   const enlace = urlRetorno()
   const mensaje = (r: ClaveAsignada) =>
     `Hola${r.nombre ? ` ${r.nombre.split(' ')[0]}` : ''}, ya tienes acceso a Operación BEL.\nIngresa en ${enlace}\nUsuario: ${r.correo}\nContraseña temporal: ${r.clave}\nAl entrar te pedirá crear tu propia contraseña.`
@@ -203,7 +204,7 @@ function ClavesTemporales({ correos, alTerminar, alCerrar }: { correos: string[]
     setError(null)
     if (modo === 'misma' && misma.trim().length < 8) return setError('La contraseña debe tener al menos 8 caracteres.')
     setTrabajando(true)
-    try { setRes(await asignarClavesTemporales(correos, modo === 'misma' ? misma.trim() : undefined)); alTerminar() }
+    try { setRes(await asignarClavesTemporales(correos, modo === 'misma' ? misma.trim() : undefined, setHechos)); alTerminar() }
     catch (e) { setError((e as Error).message) }
     setTrabajando(false)
   }
@@ -229,7 +230,7 @@ function ClavesTemporales({ correos, alTerminar, alCerrar }: { correos: string[]
           </fieldset>
           <p className="mt-3 text-xs text-dagrd-navy/70">Si la persona ya tenía contraseña, se reemplaza. Queda registrado en la auditoría.</p>
           {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-          <button onClick={asignar} disabled={trabajando} className="boton-secundario mt-3">{trabajando ? 'Asignando…' : 'Asignar contraseña temporal'}</button>
+          <button onClick={asignar} disabled={trabajando} className="boton-secundario mt-3">{trabajando ? `Asignando… ${hechos} de ${correos.length}` : 'Asignar contraseña temporal'}</button>
         </>
       ) : (
         <>
