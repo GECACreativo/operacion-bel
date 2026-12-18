@@ -475,11 +475,13 @@ export default function SesionDetalle() {
         <header className="rounded-3xl bg-dagrd-fondo p-6 text-white sm:p-8">
           {libre ? (<>
             <p className="etiqueta text-dagrd-amarillo">Sesión libre · {misiones.length} misiones · {ETIQUETA_ESTADO[sesion.estado]}</p>
-            <h1 className="mt-1 text-2xl font-black sm:text-3xl">{misiones.join(' + ')}</h1>
-            <p className="mt-1 text-white/80">{misiones.map((c) => MODULOS[c]?.nombre ?? c).join(' · ')}</p>
+            <h1 className="mt-1 text-2xl font-black sm:text-3xl">{sesion.titulo || misiones.join(' + ')}</h1>
+            {sesion.descripcion && <p className="mt-2 max-w-3xl text-white/85">{sesion.descripcion}</p>}
+            <p className="mt-1 text-sm text-white/70">{misiones.map((c) => `${c} ${MODULOS[c]?.nombre ?? c}`).join(' · ')}</p>
           </>) : (<>
             <p className="etiqueta text-dagrd-amarillo">{sesion.modulo_codigo} · {m?.nombre} · {ETIQUETA_ESTADO[sesion.estado]}</p>
-            <h1 className="mt-1 text-2xl font-black sm:text-3xl">{m?.mision}</h1>
+            <h1 className="mt-1 text-2xl font-black sm:text-3xl">{sesion.titulo || m?.mision}</h1>
+            {sesion.descripcion && <p className="mt-2 max-w-3xl text-white/85">{sesion.descripcion}</p>}
           </>)}
           <p className="mt-2 text-white/80">{fmtFecha(sesion.inicio)} · {sesion.modalidad}</p>
           <p className="text-white/80">{sesion.lugar ?? ''}{sesion.lugar && sesion.enlace ? ' · ' : ''}

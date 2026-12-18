@@ -28,6 +28,7 @@ export function FormularioSesion({ inicial, alGuardar, alCancelar }: {
     fin: inicial ? aLocal(inicial.fin) : '',
     lugar: inicial?.lugar ?? '', enlace: inicial?.enlace ?? '',
     cupo: inicial?.cupo?.toString() ?? '',
+    titulo: inicial?.titulo ?? '', descripcion: inicial?.descripcion ?? '',
     instructor_id: inicial?.instructor_id ?? perfil?.id ?? '',
   })
   // Sesión libre: varias misiones en un mismo encuentro
@@ -50,6 +51,7 @@ export function FormularioSesion({ inicial, alGuardar, alCancelar }: {
     if (libre && elegidas.length < 2) return setError('Una sesión libre necesita al menos dos misiones. Si es una sola, desmarca «Sesión libre».')
     const datos: NuevaSesion = {
       modulo_codigo: libre ? elegidas[0] : f.modulo_codigo, modulos_extra: libre ? elegidas.slice(1) : [], modalidad: f.modalidad,
+      titulo: f.titulo.trim() || null, descripcion: f.descripcion.trim() || null,
       inicio: new Date(f.inicio).toISOString(), fin: new Date(f.fin).toISOString(),
       lugar: f.lugar.trim() || null, enlace: f.enlace.trim() || null,
       cupo: f.cupo ? Number(f.cupo) : null, instructor_id: f.instructor_id || null,
@@ -112,6 +114,14 @@ export function FormularioSesion({ inicial, alGuardar, alCancelar }: {
         {f.modalidad !== 'Presencial' && (
           <label><span className="text-sm font-bold">Enlace de conexión</span><input type="url" className={campo} value={f.enlace} onChange={set('enlace')} placeholder="https://…" /></label>
         )}
+        <label className="sm:col-span-2"><span className="text-sm font-bold">Nombre de la sesión {libre ? '(recomendado)' : '(opcional)'}</span>
+          <input className={campo} value={f.titulo} onChange={set('titulo')} maxLength={90} placeholder="Ej.: Tu turno completo en BEL: del ingreso a la bitácora" />
+          <span className="mt-1 block text-xs text-dagrd-navy/60">Es lo que ve el participante en su agenda, en lugar de la lista de códigos.</span>
+        </label>
+        <label className="sm:col-span-2"><span className="text-sm font-bold">¿Qué aprenderá el participante? {libre ? '(recomendado)' : '(opcional)'}</span>
+          <textarea className={`${campo} min-h-[88px] py-2`} value={f.descripcion} onChange={set('descripcion')} maxLength={400} rows={3}
+            placeholder="Ej.: Ingresarás a BEL, consultarás tus turnos y registrarás novedades, chequeos y anotaciones de la minuta como en un turno real." />
+        </label>
         <label><span className="text-sm font-bold">Cupo (opcional)</span><input type="number" min={1} className={campo} value={f.cupo} onChange={set('cupo')} /></label>
       </div>
       {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
@@ -230,10 +240,11 @@ export default function Sesiones() {
           <li key={s.id}>
             <Link to={`/control/sesion/${s.id}`} className="tarjeta block p-5 transition-shadow hover:shadow-lg">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="etiqueta text-dagrd-navy/60">{s.modulos_extra.length ? `${misionesDe(s).join(' + ')} · Sesión libre` : `${s.modulo_codigo} · ${MODULOS[s.modulo_codigo]?.nombre}`}</span>
+                <span className="etiqueta text-dagrd-navy/60">{s.modulos_extra.length ? `Sesión libre · ${misionesDe(s).length} misiones` : `${s.modulo_codigo} · ${MODULOS[s.modulo_codigo]?.nombre}`}</span>
                 <span className={`rounded-pill px-2.5 py-1 text-xs font-bold capitalize ${ESTADO_SESION[s.estado]}`}>{s.estado}</span>
               </div>
-              <p className="mt-2 text-lg font-black">{s.modulos_extra.length ? misionesDe(s).map((c) => MODULOS[c]?.nombre ?? c).join(' · ') : MODULOS[s.modulo_codigo]?.mision}</p>
+              <p className="mt-2 text-lg font-black">{s.titulo || (s.modulos_extra.length ? misionesDe(s).join(' + ') : MODULOS[s.modulo_codigo]?.mision)}</p>
+              {s.modulos_extra.length > 0 && s.titulo && <p className="text-xs text-dagrd-navy/60">{misionesDe(s).join(', ')}</p>}
               <ul className="mt-3 space-y-1.5 text-sm text-dagrd-navy/80">
                 <li className="flex items-center gap-2"><IconoCalendario className="h-4 w-4" />{fmtFecha(s.inicio)}</li>
                 <li className="flex items-center gap-2"><IconoUbicacion className="h-4 w-4" />{s.modalidad} · {s.lugar ?? 'Virtual'}</li>

@@ -17,7 +17,7 @@ export default function Ruta() {
         <p className="etiqueta text-dagrd-azul">Nivel 1 · Mi misión</p>
         <h1 className="mt-1 text-3xl font-black">Mi ruta de misiones</h1>
         <p className="mt-2 text-dagrd-navy/75">
-          Como <strong>{rol.nombre}</strong> recorres {progreso.length - 1} módulos de BEL y el reto final «Mi turno en BEL». Solo aparecen las misiones de tu rol{(rol.roles?.length ?? 1) > 1 ? 'es (se suman las de todos)' : ''}.
+          Como <strong>{rol.nombre}</strong> recorres {progreso.length - 1} módulos de BEL y el reto final «Mi turno en BEL». Solo aparecen las misiones {(rol.roles?.length ?? 1) > 1 ? 'de tus roles (se suman las de todos)' : 'de tu rol'}, en orden de la M00 al reto integrador.
         </p>
       </header>
 
@@ -36,10 +36,10 @@ export default function Ruta() {
                 <ChipEstado estado={p.estado} />
               </div>
               <h2 className="mt-2 text-lg font-black leading-tight">{m.mision}</h2>
-              {enRol && (
-                <p className="mt-1 text-sm text-dagrd-navy/75">
-                  {enRol.hace} · <span className="font-bold">{enRol.participacion.map((x) => PARTICIPACION_TEXTO[x]).join(', ')}</span>
-                </p>
+              <p className="mt-1 text-sm text-dagrd-navy/75">{m.objetivo}</p>
+              {enRol && enRol.participacion.length > 0 && (
+                <p className="mt-2 flex flex-wrap gap-1.5">{enRol.participacion.map((x) => (
+                  <span key={x} className="rounded-pill bg-[#efefed] px-2 py-0.5 text-[11px] font-bold text-dagrd-navy/80">{PARTICIPACION_TEXTO[x]}</span>))}</p>
               )}
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-bold text-dagrd-navy/70">
                 <span className="inline-flex items-center gap-1"><IconoReloj className="h-4 w-4" />{m.duracionH.toString().replace('.', ',')} h · {m.modalidad}</span>

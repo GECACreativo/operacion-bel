@@ -68,6 +68,8 @@ export interface Sesion {
   codigo: string
   /** Todas las misiones de la sesión (más de una en una sesión libre) */
   codigos: string[]
+  titulo?: string | null
+  descripcion?: string | null
   fecha: string // ISO
   lugar: string
   modalidad: Modalidad

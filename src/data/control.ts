@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { ordenarMisiones } from './modulos'
 import type { Modalidad } from './types'
 
 // Centro de control: sesiones, inscripciones y asistencia.
@@ -19,6 +20,9 @@ export interface SesionControl {
   modulo_codigo: string
   /** Sesión libre: misiones adicionales a la principal. Todas se habilitan con la asistencia. */
   modulos_extra: string[]
+  /** Nombre y descripción para orientar al participante (opcionales) */
+  titulo: string | null
+  descripcion: string | null
   modalidad: Modalidad
   inicio: string
   fin: string
@@ -48,7 +52,7 @@ export interface Inscrito {
   reto: { aprobado: boolean; autonomo: boolean; fecha: string } | null // última evaluación del reto práctico de la misión
 }
 
-const CAMPOS = 'id, modulo_codigo, modulos_extra, modalidad, inicio, fin, lugar, enlace, cupo, estado, temas_abordados, temas_pendientes, observaciones_estado, sesion_origen_id, reprogramada_en_id, instructor_id, instructor:instructor_id(nombre), inscripciones(count)'
+const CAMPOS = 'id, modulo_codigo, modulos_extra, titulo, descripcion, modalidad, inicio, fin, lugar, enlace, cupo, estado, temas_abordados, temas_pendientes, observaciones_estado, sesion_origen_id, reprogramada_en_id, instructor_id, instructor:instructor_id(nombre), inscripciones(count)'
 const mapear = (s: any): SesionControl => ({ ...s, modulos_extra: s.modulos_extra ?? [], instructor: s.instructor?.nombre ?? null, inscritos: s.inscripciones?.[0]?.count ?? 0 })
 
 export async function listarSesiones(soloMias: string | null): Promise<SesionControl[]> {
@@ -62,9 +66,9 @@ export async function obtenerSesion(id: string): Promise<SesionControl> {
 }
 
 /** Todas las misiones de una sesión (principal + adicionales de una sesión libre). */
-export const misionesDe = (s: Pick<SesionControl, 'modulo_codigo' | 'modulos_extra'>) => [s.modulo_codigo, ...(s.modulos_extra ?? [])]
+export const misionesDe = (s: Pick<SesionControl, 'modulo_codigo' | 'modulos_extra'>) => ordenarMisiones([s.modulo_codigo, ...(s.modulos_extra ?? [])])
 
-export type NuevaSesion = Pick<SesionControl, 'modulo_codigo' | 'modulos_extra' | 'modalidad' | 'inicio' | 'fin' | 'lugar' | 'enlace' | 'cupo' | 'instructor_id'>
+export type NuevaSesion = Pick<SesionControl, 'modulo_codigo' | 'modulos_extra' | 'titulo' | 'descripcion' | 'modalidad' | 'inicio' | 'fin' | 'lugar' | 'enlace' | 'cupo' | 'instructor_id'>
 
 export async function guardarSesion(datos: NuevaSesion, id?: string) {
   const q = id ? supabase.from('sesiones').update(datos).eq('id', id).select('id').single()

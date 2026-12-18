@@ -104,7 +104,8 @@ export default function MiOperacion() {
                 <h2 id="t-siguiente" className="mt-1 text-xl font-black">
                   {actual.codigo} · {MODULOS[actual.codigo].mision}
                 </h2>
-                <p className="text-sm text-dagrd-navy/70">{MODULOS[actual.codigo].nombre} — {rol.ruta[actual.codigo]?.hace}</p>
+                <p className="text-xs font-bold uppercase tracking-wide text-dagrd-navy/60">{MODULOS[actual.codigo].nombre}</p>
+                <p className="mt-1 text-sm text-dagrd-navy/80">{MODULOS[actual.codigo].objetivo}</p>
               </div>
               <ChipEstado estado={actual.estado} />
             </div>
@@ -138,10 +139,13 @@ export default function MiOperacion() {
             <ul className="mt-4 space-y-3">
               {sesiones.map((s) => (
                 <li key={s.id} className="rounded-2xl bg-[#efefed] p-4">
-                  {s.codigos.length > 1 ? (<>
-                    <p className="etiqueta text-dagrd-azul">Sesión libre · {s.codigos.length} misiones</p>
-                    <p className="font-bold">{s.codigos.join(' + ')}</p>
-                    <p className="text-xs text-dagrd-navy/70">{s.codigos.map((c) => MODULOS[c]?.nombre ?? c).join(' · ')}</p>
+                  {s.titulo ? (<>
+                    <p className="font-bold">{s.titulo}</p>
+                    {s.descripcion && <p className="mt-1 text-sm text-dagrd-navy/75">{s.descripcion}</p>}
+                    <p className="mt-1 text-xs text-dagrd-navy/60">{s.codigos.length > 1 ? `${s.codigos.length} misiones: ${s.codigos.join(', ')}` : `${s.codigo} · ${MODULOS[s.codigo]?.nombre}`}</p>
+                  </>) : s.codigos.length > 1 ? (<>
+                    <p className="font-bold">{s.codigos.length} misiones de tu ruta</p>
+                    <p className="text-xs text-dagrd-navy/70">{s.codigos.map((c) => `${c} ${MODULOS[c]?.nombre ?? ''}`).join(' · ')}</p>
                   </>) : <p className="font-bold">{s.codigo} · {MODULOS[s.codigo].nombre}</p>}
                   <p className="mt-1 flex items-center gap-2 text-sm text-dagrd-navy/80"><IconoCalendario className="h-4 w-4" />{fmtFecha(s.fecha)}</p>
                   <p className="mt-1 flex items-center gap-2 text-sm text-dagrd-navy/80"><IconoUbicacion className="h-4 w-4" />{s.lugar}</p>

@@ -3,7 +3,10 @@ import type { Modulo } from './types'
 // Fuente: Plan de Formación BEL + Mapa de Flujos BEL + documento "Operación BEL".
 // Los textos de misión son la propuesta gamificada; los nombres y reglas son los de BEL.
 
-export const ORDEN_FORMACION = ['M00', 'M02', 'M06', 'M01', 'M03', 'M04', 'M05', 'M07', 'M08', 'M09', 'M10', 'M11', 'RI']
+// Orden numérico de las misiones (M00 … M11) y al final el reto integrador
+export const ORDEN_FORMACION = ['M00', 'M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M07', 'M08', 'M09', 'M10', 'M11', 'RI']
+export const ordenMision = (c: string) => (c === 'RI' ? 999 : Number(c.replace(/\D/g, '')) || 0)
+export const ordenarMisiones = (cs: string[]) => [...cs].sort((a, b) => ordenMision(a) - ordenMision(b))
 
 export const MODULOS: Record<string, Modulo> = {
   M00: {
