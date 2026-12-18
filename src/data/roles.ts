@@ -46,7 +46,7 @@ export const ROLES: Rol[] = [
     M00: [DASH, 'E'], M01: ['Consulta «Mis turnos»', 'C'], M02: ['Registra sus propias novedades', 'E'], M03: ['Consulta', 'C'],
     M04: ['Hace el chequeo del turno', 'E'], M06: ['Anota en la bitácora', 'E'], M07: [PARTICIPA, 'E'], M11: [FIRMA, 'E'],
   }),
-  rol('bombero_maquinista', 'Bombero Maquinista', FAMILIAS[1], {
+  rol('bombero_maquinista', 'Bombero Conductor', FAMILIAS[1], {
     M00: [DASH, 'E'], M01: ['Consulta «Mis turnos»', 'C'], M02: ['Registra sus propias novedades', 'E'], M03: ['Hace el chequeo vehicular', 'E'],
     M06: ['Anota en la bitácora', 'E'], M07: [PARTICIPA, 'E'], M11: [FIRMA, 'E'],
   }),

@@ -114,7 +114,8 @@ function Importar({ cat, alTerminar }: { cat: Catalogos; alTerminar: () => void 
     const [nombre = '', correo = '', rol = '', estacion = '', compania = '', elite = ''] = c
     // Varios roles en BEL: el primero es el principal (separados con + o con / dentro de la celda)
     const nombresRol = rol.split(/\s*[+/|]\s*|\s+y\s+/i).filter(Boolean)
-    const rolesHallados = nombresRol.map((x) => buscar(cat.roles, x))
+    // «Bombero Maquinista» es el nombre anterior de «Bombero Conductor»
+    const rolesHallados = nombresRol.map((x) => buscar(cat.roles, /maquinista/i.test(x) ? 'Bombero Conductor' : x))
     const r = rolesHallados[0] ?? null, e = buscar(cat.estaciones, estacion), co = buscar(cat.companias, compania)
     const rolNoHallado = nombresRol.find((_, i) => !rolesHallados[i])
     const errores = [
@@ -143,7 +144,7 @@ function Importar({ cat, alTerminar }: { cat: Catalogos; alTerminar: () => void 
       <h2 id="t-importar" className="text-xl font-black">Importar desde Excel</h2>
       <p className="mt-1 text-sm text-dagrd-navy/75">Copia las filas en Excel y pégalas aquí, en este orden de columnas:</p>
       <p className="mt-2 rounded-xl bg-[#efefed] p-3 font-mono text-xs">Nombre · Correo · Rol BEL · Estación · Compañía · Grupo Élite (Sí/No)</p>
-      <p className="mt-1 text-xs text-dagrd-navy/70">Si la persona tiene varios roles en BEL, escríbelos en la misma celda separados con «+». El primero queda como rol principal. Ej.: <span className="font-mono">Bombero Maquinista + Encargado de Estación</span></p>
+      <p className="mt-1 text-xs text-dagrd-navy/70">Si la persona tiene varios roles en BEL, escríbelos en la misma celda separados con «+». El primero queda como rol principal. Ej.: <span className="font-mono">Bombero Conductor + Encargado de Estación</span></p>
       <textarea rows={6} value={texto} onChange={(e) => setTexto(e.target.value)} aria-label="Filas pegadas desde Excel"
         placeholder={'Ana Pérez\tana@correo.com\tBombero\tCB4\tB\tSí'} className="mt-3 block w-full rounded-xl border border-dagrd-navy/20 p-3 font-mono text-xs" />
       {filas.length > 0 && (

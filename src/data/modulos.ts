@@ -25,7 +25,7 @@ export const MODULOS: Record<string, Modulo> = {
     reto: 'Mandos: crear un turno simulado, asignar personal y puestos, revisar restricciones y publicar cambios. Personal de línea: consultar «Mis turnos».',
     victoria: 'Turno consistente con las reglas del sistema; quien consulta demuestra que encuentra su programación.',
     reglas: [
-      'Personal mínimo: 1 Jefe de Estación, 1 Maquinista y 5 Bomberos Operativos.',
+      'Personal mínimo: 1 Jefe de Estación, 1 Conductor y 5 Bomberos Operativos.',
       'No puede haber dos turnos para la misma compañía y fecha.',
       'Después de «Firmar y Cerrar Turno» no se admiten cambios.',
     ],
@@ -82,7 +82,7 @@ export const MODULOS: Record<string, Modulo> = {
     reglas: [
       'Solo opera desde un equipo autorizado.',
       'Una bitácora cerrada no se reabre.',
-      'Bombero, Maquinista y Guardia anotan pero no cierran.',
+      'Bombero, Conductor y Guardia anotan pero no cierran.',
     ],
   },
   M07: {
