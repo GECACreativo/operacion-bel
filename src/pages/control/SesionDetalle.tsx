@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
-  candidatos, cambiarEstadoSesion, misionesDe, preinscritosSinCuenta, habilitarActividades, eliminarSesion, historialSesion, quitarHabilitacion, inscribir, listarInscritos, obtenerSesion, registrarAsistencia, reprogramarSesion, retirar,
+  candidatos, type Candidato, cambiarEstadoSesion, misionesDe, preinscritosSinCuenta, habilitarActividades, eliminarSesion, historialSesion, quitarHabilitacion, inscribir, listarInscritos, obtenerSesion, registrarAsistencia, reprogramarSesion, retirar,
   suspenderSesion, type CambioEstado, type Inscrito, type SesionControl,
 } from '../../data/control'
 import { MODULOS } from '../../data/modulos'
@@ -198,8 +198,12 @@ function FilaAsistencia({ i, sesion, modulo, alCambiar, puedeRetirar }: {
 }
 
 function Inscribir({ sesion, inscritos, alInscribir }: { sesion: SesionControl; inscritos: Inscrito[]; alInscribir: () => void }) {
-  const [lista, setLista] = useState<{ id: string; nombre: string; correo: string; rol: string }[] | null>(null)
+  const [lista, setLista] = useState<Candidato[] | null>(null)
   const [busqueda, setBusqueda] = useState('')
+  // Filtros: por defecto, personas que nunca han sido inscritas en ninguna sesión (los nuevos) y con matrícula activa
+  const [fi, setFi] = useState({ historial: 'nuevos' as 'nuevos' | 'con' | '', compania: '', estacion: '', rol: '', elite: '' as '' | 'si' | 'no' })
+  const [pegar, setPegar] = useState<string | null>(null)
+  const [avisoPegar, setAvisoPegar] = useState<string | null>(null)
   const [elegidos, setElegidos] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const misiones = misionesDe(sesion)
@@ -211,24 +215,92 @@ function Inscribir({ sesion, inscritos, alInscribir }: { sesion: SesionControl; 
 
   const ya = new Set(inscritos.map((i) => i.perfil_id))
   const q = busqueda.trim().toLowerCase()
-  const filtrados = (lista ?? []).filter((p) => !ya.has(p.id) && (!q || `${p.nombre} ${p.correo} ${p.rol}`.toLowerCase().includes(q)))
+  const disponibles = (lista ?? []).filter((p) => !ya.has(p.id) && p.matriculado)
+  const filtrados = disponibles.filter((p) => (!q || `${p.nombre} ${p.correo} ${p.rol}`.toLowerCase().includes(q))
+    && (fi.historial !== 'nuevos' || p.sesiones === 0) && (fi.historial !== 'con' || p.sesiones > 0)
+    && (!fi.compania || (p.compania ?? 'Sin compañía') === fi.compania) && (!fi.estacion || (p.estacion ?? 'Sin estación') === fi.estacion)
+    && (!fi.rol || p.rol === fi.rol) && (!fi.elite || (fi.elite === 'si') === p.elite))
+  const opciones = (k: 'compania' | 'estacion' | 'rol', vacio: string) => [...new Set(disponibles.map((p) => p[k] ?? vacio))].sort()
+  const todosVisibles = filtrados.length > 0 && filtrados.every((p) => elegidos.includes(p.id))
+  const marcarVisibles = (si: boolean) => setElegidos(si ? [...new Set([...elegidos, ...filtrados.map((p) => p.id)])] : elegidos.filter((id) => !filtrados.some((p) => p.id === id)))
+  const aplicarPegado = () => {
+    const correos = (pegar ?? '').toLowerCase().match(/[^\s,;<>]+@[^\s,;<>]+/g) ?? []
+    const porCorreo = new Map(disponibles.map((p) => [p.correo.toLowerCase(), p.id]))
+    const hallados = correos.map((c) => porCorreo.get(c)).filter(Boolean) as string[]
+    setElegidos([...new Set([...elegidos, ...hallados])])
+    const ignorados = correos.length - hallados.length
+    setAvisoPegar(`${hallados.length} ${hallados.length === 1 ? 'persona seleccionada' : 'personas seleccionadas'}${ignorados ? `; ${ignorados} correos no se encontraron o ya están inscritos` : ''}.`)
+    setPegar(null)
+  }
+  const sel = 'min-h-[40px] w-full rounded-xl border border-dagrd-navy/20 bg-white px-2 text-sm'
   const libres = sesion.cupo ? Math.max(0, sesion.cupo - inscritos.length) : Infinity
 
   const guardar = async () => {
     setError(null)
     if (elegidos.length > libres) return setError(`Solo quedan ${libres} cupos.`)
-    try { await inscribir(sesion.id, elegidos); setElegidos([]); alInscribir() } catch (e) { setError((e as Error).message) }
+    try {
+      for (let i = 0; i < elegidos.length; i += 200) await inscribir(sesion.id, elegidos.slice(i, i + 200))
+      setElegidos([]); setAvisoPegar(null); alInscribir()
+    } catch (e) { setError((e as Error).message) }
   }
 
   return (
     <section className="tarjeta p-6" aria-labelledby="t-inscribir">
       <h2 id="t-inscribir" className="text-xl font-black">Inscribir participantes</h2>
       <p className="mt-1 text-sm text-dagrd-navy/70">Solo aparecen personas cuyo rol BEL incluye {misiones.length > 1 ? `alguna de las misiones (${misiones.join(', ')})` : sesion.modulo_codigo}.</p>
+      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+        <label className="text-xs font-bold sm:col-span-2">¿A quiénes mostrar?
+          <select className={`${sel} mt-1`} value={fi.historial} onChange={(e) => setFi({ ...fi, historial: e.target.value as typeof fi.historial })}>
+            <option value="nuevos">Nuevos: nunca inscritos en una sesión</option>
+            <option value="con">Ya han estado en otras sesiones</option>
+            <option value="">Todos</option>
+          </select>
+        </label>
+        <label className="text-xs font-bold">Compañía
+          <select className={`${sel} mt-1`} value={fi.compania} onChange={(e) => setFi({ ...fi, compania: e.target.value })}>
+            <option value="">Todas</option>{opciones('compania', 'Sin compañía').map((o) => <option key={o}>{o}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-bold">Estación
+          <select className={`${sel} mt-1`} value={fi.estacion} onChange={(e) => setFi({ ...fi, estacion: e.target.value })}>
+            <option value="">Todas</option>{opciones('estacion', 'Sin estación').map((o) => <option key={o}>{o}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-bold">Rol principal
+          <select className={`${sel} mt-1`} value={fi.rol} onChange={(e) => setFi({ ...fi, rol: e.target.value })}>
+            <option value="">Todos</option>{opciones('rol', '—').map((o) => <option key={o}>{o}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-bold">Grupo Élite
+          <select className={`${sel} mt-1`} value={fi.elite} onChange={(e) => setFi({ ...fi, elite: e.target.value as typeof fi.elite })}>
+            <option value="">Todos</option><option value="si">Solo Grupo Élite</option><option value="no">Sin Grupo Élite</option>
+          </select>
+        </label>
+      </div>
       <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre, correo o rol"
-        aria-label="Buscar participantes" className="mt-4 block min-h-[44px] w-full rounded-xl border border-dagrd-navy/20 px-3 text-sm" />
+        aria-label="Buscar participantes" className="mt-2 block min-h-[44px] w-full rounded-xl border border-dagrd-navy/20 px-3 text-sm" />
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+        {filtrados.length > 0 ? (
+          <label className="flex min-h-[40px] cursor-pointer items-center gap-2 font-bold">
+            <input type="checkbox" className="h-5 w-5 accent-[#00394b]" checked={todosVisibles} onChange={(e) => marcarVisibles(e.target.checked)} />
+            Seleccionar los {filtrados.length} que se ven
+          </label>
+        ) : <span />}
+        <button type="button" onClick={() => { setPegar(pegar === null ? '' : null); setAvisoPegar(null) }} className="font-bold text-dagrd-azul hover:underline">
+          {pegar === null ? 'Pegar lista de correos' : 'Cerrar'}</button>
+      </div>
+      {pegar !== null && (
+        <div className="mt-2 rounded-2xl bg-[#f7f7f5] p-3">
+          <label className="text-xs font-bold">Pega los correos (de Excel, un correo por línea o separados por comas)
+            <textarea value={pegar} onChange={(e) => setPegar(e.target.value)} rows={4} className="mt-1 block w-full rounded-xl border border-dagrd-navy/20 bg-white p-2 text-sm" />
+          </label>
+          <button type="button" onClick={aplicarPegado} disabled={!pegar.trim()} className="boton-secundario mt-2 min-h-[36px]">Seleccionar estos correos</button>
+        </div>
+      )}
+      {avisoPegar && <p role="status" className="mt-2 rounded-xl bg-dagrd-petroleo/10 p-2 text-xs font-bold text-dagrd-petroleo">{avisoPegar}</p>}
       {lista === null && !error && <p role="status" className="mt-3 text-sm">Cargando…</p>}
       {lista !== null && filtrados.length === 0 && (
-        <p className="mt-3 text-sm text-dagrd-navy/70">{lista.length === 0 ? 'Todavía no hay personas registradas con un rol que incluya esta misión.' : 'No hay más personas para inscribir.'}</p>
+        <p className="mt-3 text-sm text-dagrd-navy/70">{lista.length === 0 ? 'Todavía no hay personas registradas con un rol que incluya esta misión.' : disponibles.length ? 'Nadie cumple estos filtros. Prueba con «Todos».' : 'No hay más personas para inscribir.'}</p>
       )}
       <ul className="mt-3 max-h-80 divide-y divide-dagrd-navy/10 overflow-y-auto">
         {filtrados.map((p) => (
@@ -237,7 +309,9 @@ function Inscribir({ sesion, inscritos, alInscribir }: { sesion: SesionControl; 
               <input type="checkbox" className="h-5 w-5 accent-[#00394b]" checked={elegidos.includes(p.id)}
                 onChange={(e) => setElegidos(e.target.checked ? [...elegidos, p.id] : elegidos.filter((x) => x !== p.id))} />
               <span className="min-w-0"><span className="block text-sm font-bold">{p.nombre}</span>
-                <span className="block truncate text-xs text-dagrd-navy/60">{p.rol} · {p.correo}</span></span>
+                <span className="block truncate text-xs text-dagrd-navy/60">{p.rol} · {[p.estacion, p.compania].filter(Boolean).join(' · ') || 'sin estación'} · {p.correo}</span>
+                {p.sesiones > 0 && <span className="text-[11px] text-dagrd-navy/50">Ya en {p.sesiones} {p.sesiones === 1 ? 'sesión' : 'sesiones'}</span>}
+                {p.elite && <span className="ml-1 rounded-pill bg-dagrd-amarillo px-1.5 text-[10px] font-black">ÉLITE</span>}</span>
             </label>
           </li>
         ))}

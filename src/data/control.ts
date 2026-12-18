@@ -118,14 +118,25 @@ export async function listarInscritos(sesionId: string, modulo: string): Promise
 }
 
 /** Personas cuyo rol BEL incluye alguna de las misiones de la sesión (candidatas a inscribir). */
-export async function candidatos(modulos: string[]): Promise<{ id: string; nombre: string; correo: string; rol: string }[]> {
+export interface Candidato {
+  id: string; nombre: string; correo: string; rol: string; estacion: string | null; compania: string | null
+  elite: boolean; matriculado: boolean; sesiones: number // sesiones en las que ya está inscrito (cualquiera)
+}
+
+export async function candidatos(modulos: string[]): Promise<Candidato[]> {
   const roles = (ok(await supabase.from('rol_modulo').select('rol_bel_id').in('modulo_codigo', modulos)) as any[]).map((r) => r.rol_bel_id)
     .filter((v, i, a) => a.indexOf(v) === i)
   if (!roles.length) return []
   // Incluye a quienes tienen el rol como principal o como rol adicional
-  const filas = ok(await supabase.from('perfiles').select('id, nombre, correo, rol:rol_bel_id(nombre)')
-    .or(`rol_bel_id.in.(${roles.join(',')}),roles_bel_extra.ov.{${roles.join(',')}}`).eq('activo', true).order('nombre')) as any[]
-  return filas.map((f) => ({ id: f.id, nombre: f.nombre, correo: f.correo, rol: f.rol?.nombre ?? '' }))
+  const filas = ok(await supabase.from('perfiles')
+    .select('id, nombre, correo, grupo_elite, matriculado, rol:rol_bel_id(nombre), estacion:estacion_id(nombre), compania:compania_id(nombre)')
+    .or(`rol_bel_id.in.(${roles.join(',')}),roles_bel_extra.ov.{${roles.join(',')}}`).eq('activo', true).order('nombre').limit(5000)) as any[]
+  // Cuántas sesiones tiene ya cada persona (para filtrar a quienes nunca han sido inscritos)
+  const ins = ok(await supabase.from('inscripciones').select('perfil_id').limit(20000)) as { perfil_id: string }[]
+  const cuenta = new Map<string, number>()
+  ins.forEach((i) => cuenta.set(i.perfil_id, (cuenta.get(i.perfil_id) ?? 0) + 1))
+  return filas.map((f) => ({ id: f.id, nombre: f.nombre, correo: f.correo, rol: f.rol?.nombre ?? '', estacion: f.estacion?.nombre ?? null,
+    compania: f.compania?.nombre ?? null, elite: !!f.grupo_elite, matriculado: f.matriculado !== false, sesiones: cuenta.get(f.id) ?? 0 }))
 }
 
 /** Preinscritos con rol de alguna de las misiones que aún no tienen cuenta (no se pueden inscribir hasta crearla). Solo administración. */
