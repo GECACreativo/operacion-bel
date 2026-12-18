@@ -200,8 +200,8 @@ function FilaAsistencia({ i, sesion, modulo, alCambiar, puedeRetirar }: {
 function Inscribir({ sesion, inscritos, alInscribir }: { sesion: SesionControl; inscritos: Inscrito[]; alInscribir: () => void }) {
   const [lista, setLista] = useState<Candidato[] | null>(null)
   const [busqueda, setBusqueda] = useState('')
-  // Filtros: por defecto, personas que nunca han sido inscritas en ninguna sesión (los nuevos) y con matrícula activa
-  const [fi, setFi] = useState({ historial: 'nuevos' as 'nuevos' | 'con' | '', compania: '', estacion: '', rol: '', elite: '' as '' | 'si' | 'no' })
+  // Filtros: por defecto, quienes aún no tienen asistencia a alguna de las misiones de esta sesión (nuevos y ausentes)
+  const [fi, setFi] = useState({ historial: 'pendientes' as 'pendientes' | 'nuevos' | 'ausentes' | 'con' | '', compania: '', estacion: '', rol: '', elite: '' as '' | 'si' | 'no' })
   const [pegar, setPegar] = useState<string | null>(null)
   const [avisoPegar, setAvisoPegar] = useState<string | null>(null)
   const [elegidos, setElegidos] = useState<string[]>([])
@@ -216,8 +216,11 @@ function Inscribir({ sesion, inscritos, alInscribir }: { sesion: SesionControl; 
   const ya = new Set(inscritos.map((i) => i.perfil_id))
   const q = busqueda.trim().toLowerCase()
   const disponibles = (lista ?? []).filter((p) => !ya.has(p.id) && p.matriculado)
+  const falta = (p: Candidato) => misiones.filter((m) => !p.asistidas.includes(m))
   const filtrados = disponibles.filter((p) => (!q || `${p.nombre} ${p.correo} ${p.rol}`.toLowerCase().includes(q))
+    && (fi.historial !== 'pendientes' || falta(p).length > 0)
     && (fi.historial !== 'nuevos' || p.sesiones === 0) && (fi.historial !== 'con' || p.sesiones > 0)
+    && (fi.historial !== 'ausentes' || (p.sesiones > 0 && falta(p).length > 0))
     && (!fi.compania || (p.compania ?? 'Sin compañía') === fi.compania) && (!fi.estacion || (p.estacion ?? 'Sin estación') === fi.estacion)
     && (!fi.rol || p.rol === fi.rol) && (!fi.elite || (fi.elite === 'si') === p.elite))
   const opciones = (k: 'compania' | 'estacion' | 'rol', vacio: string) => [...new Set(disponibles.map((p) => p[k] ?? vacio))].sort()
@@ -251,7 +254,9 @@ function Inscribir({ sesion, inscritos, alInscribir }: { sesion: SesionControl; 
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
         <label className="text-xs font-bold sm:col-span-2">¿A quiénes mostrar?
           <select className={`${sel} mt-1`} value={fi.historial} onChange={(e) => setFi({ ...fi, historial: e.target.value as typeof fi.historial })}>
+            <option value="pendientes">Les falta asistir a estas misiones (nuevos y ausentes)</option>
             <option value="nuevos">Nuevos: nunca inscritos en una sesión</option>
+            <option value="ausentes">Inscritos antes que no asistieron a estas misiones</option>
             <option value="con">Ya han estado en otras sesiones</option>
             <option value="">Todos</option>
           </select>
@@ -310,7 +315,7 @@ function Inscribir({ sesion, inscritos, alInscribir }: { sesion: SesionControl; 
                 onChange={(e) => setElegidos(e.target.checked ? [...elegidos, p.id] : elegidos.filter((x) => x !== p.id))} />
               <span className="min-w-0"><span className="block text-sm font-bold">{p.nombre}</span>
                 <span className="block truncate text-xs text-dagrd-navy/60">{p.rol} · {[p.estacion, p.compania].filter(Boolean).join(' · ') || 'sin estación'} · {p.correo}</span>
-                {p.sesiones > 0 && <span className="text-[11px] text-dagrd-navy/50">Ya en {p.sesiones} {p.sesiones === 1 ? 'sesión' : 'sesiones'}</span>}
+                {p.sesiones > 0 && <span className="text-[11px] text-dagrd-navy/50">Ya en {p.sesiones} {p.sesiones === 1 ? 'sesión' : 'sesiones'}{falta(p).length === 0 ? ' · ya asistió a todas estas misiones' : falta(p).length < misiones.length ? ` · le falta asistir a ${falta(p).join(', ')}` : ' · sin asistencia a estas misiones'}</span>}
                 {p.elite && <span className="ml-1 rounded-pill bg-dagrd-amarillo px-1.5 text-[10px] font-black">ÉLITE</span>}</span>
             </label>
           </li>

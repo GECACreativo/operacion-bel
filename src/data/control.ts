@@ -121,6 +121,7 @@ export async function listarInscritos(sesionId: string, modulo: string): Promise
 export interface Candidato {
   id: string; nombre: string; correo: string; rol: string; estacion: string | null; compania: string | null
   elite: boolean; matriculado: boolean; sesiones: number // sesiones en las que ya está inscrito (cualquiera)
+  asistidas: string[] // misiones con asistencia válida (sesión no suspendida ni cancelada)
 }
 
 export async function candidatos(modulos: string[]): Promise<Candidato[]> {
@@ -135,8 +136,18 @@ export async function candidatos(modulos: string[]): Promise<Candidato[]> {
   const ins = ok(await supabase.from('inscripciones').select('perfil_id').limit(20000)) as { perfil_id: string }[]
   const cuenta = new Map<string, number>()
   ins.forEach((i) => cuenta.set(i.perfil_id, (cuenta.get(i.perfil_id) ?? 0) + 1))
+  // Misiones en las que ya tiene asistencia válida
+  const asis = ok(await supabase.from('asistencias').select('perfil_id, sesion:sesion_id(modulo_codigo, modulos_extra, estado)')
+    .eq('presente', true).limit(50000)) as any[]
+  const asistio = new Map<string, Set<string>>()
+  asis.filter((a) => a.sesion && a.sesion.estado !== 'suspendida' && a.sesion.estado !== 'cancelada').forEach((a) => {
+    const s = asistio.get(a.perfil_id) ?? new Set<string>()
+    ;[a.sesion.modulo_codigo, ...(a.sesion.modulos_extra ?? [])].forEach((m: string) => s.add(m))
+    asistio.set(a.perfil_id, s)
+  })
   return filas.map((f) => ({ id: f.id, nombre: f.nombre, correo: f.correo, rol: f.rol?.nombre ?? '', estacion: f.estacion?.nombre ?? null,
-    compania: f.compania?.nombre ?? null, elite: !!f.grupo_elite, matriculado: f.matriculado !== false, sesiones: cuenta.get(f.id) ?? 0 }))
+    compania: f.compania?.nombre ?? null, elite: !!f.grupo_elite, matriculado: f.matriculado !== false, sesiones: cuenta.get(f.id) ?? 0,
+    asistidas: [...(asistio.get(f.id) ?? [])] }))
 }
 
 /** Preinscritos con rol de alguna de las misiones que aún no tienen cuenta (no se pueden inscribir hasta crearla). Solo administración. */
