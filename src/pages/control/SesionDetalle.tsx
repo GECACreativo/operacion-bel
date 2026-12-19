@@ -345,6 +345,7 @@ function RetirarInscritos({ sesion, inscritos, alRetirar }: { sesion: SesionCont
   const [abierto, setAbierto] = useState(false)
   const [busqueda, setBusqueda] = useState('')
   const [rol, setRol] = useState('')
+  const [compania, setCompania] = useState('')
   const [pegar, setPegar] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [elegidos, setElegidos] = useState<string[]>([])
@@ -353,8 +354,9 @@ function RetirarInscritos({ sesion, inscritos, alRetirar }: { sesion: SesionCont
   const retirables = inscritos.filter((i) => i.presente === null && !i.habilitada)
   const protegidos = inscritos.length - retirables.length
   const q = busqueda.trim().toLowerCase()
-  const filtrados = retirables.filter((i) => (!q || `${i.nombre} ${i.correo} ${i.rol ?? ''}`.toLowerCase().includes(q)) && (!rol || (i.rol ?? 'Sin rol BEL') === rol))
+  const filtrados = retirables.filter((i) => (!q || `${i.nombre} ${i.correo} ${i.rol ?? ''}`.toLowerCase().includes(q)) && (!rol || (i.rol ?? 'Sin rol BEL') === rol) && (!compania || (i.compania ?? 'Sin compañía') === compania))
   const roles = [...new Set(retirables.map((i) => i.rol ?? 'Sin rol BEL'))].sort()
+  const companias = [...new Set(retirables.map((i) => i.compania ?? 'Sin compañía'))].sort()
   const todosVisibles = filtrados.length > 0 && filtrados.every((i) => elegidos.includes(i.perfil_id))
   const marcarVisibles = (si: boolean) => setElegidos(si ? [...new Set([...elegidos, ...filtrados.map((i) => i.perfil_id)])] : elegidos.filter((id) => !filtrados.some((i) => i.perfil_id === id)))
   const aplicarPegado = () => {
@@ -389,9 +391,12 @@ function RetirarInscritos({ sesion, inscritos, alRetirar }: { sesion: SesionCont
         <>
           {protegidos > 0 && <p className="mt-2 text-xs text-dagrd-navy/60">{protegidos} {protegidos === 1 ? 'inscrito no aparece porque ya tiene' : 'inscritos no aparecen porque ya tienen'} asistencia registrada o habilitación.</p>}
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre, correo o rol" aria-label="Buscar inscritos" className={sel + ' px-3'} />
+            <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre, correo o rol" aria-label="Buscar inscritos" className={sel + ' px-3 sm:col-span-2'} />
             <select className={sel} value={rol} onChange={(e) => setRol(e.target.value)} aria-label="Filtrar por rol principal">
               <option value="">Todos los roles</option>{roles.map((o) => <option key={o}>{o}</option>)}
+            </select>
+            <select className={sel} value={compania} onChange={(e) => setCompania(e.target.value)} aria-label="Filtrar por compañía">
+              <option value="">Todas las compañías</option>{companias.map((o) => <option key={o}>{o}</option>)}
             </select>
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -421,7 +426,7 @@ function RetirarInscritos({ sesion, inscritos, alRetirar }: { sesion: SesionCont
                   <input type="checkbox" className="h-5 w-5 accent-[#00394b]" checked={elegidos.includes(i.perfil_id)}
                     onChange={(e) => setElegidos(e.target.checked ? [...elegidos, i.perfil_id] : elegidos.filter((x) => x !== i.perfil_id))} />
                   <span className="min-w-0"><span className="block text-sm font-bold">{i.nombre}</span>
-                    <span className="block truncate text-xs text-dagrd-navy/60">{i.rol ?? 'Sin rol BEL'} · {i.correo}</span></span>
+                    <span className="block truncate text-xs text-dagrd-navy/60">{i.rol ?? 'Sin rol BEL'}{i.compania ? ` · ${i.compania}` : ''} · {i.correo}</span></span>
                 </label>
               </li>
             ))}
