@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  asignarClavesTemporales, catalogos, estadoAcceso, excluirMisiones, guardarUsuario, incluirMisiones, invitar, listarUsuarios, misionesExcluidas, renombrarUnidad, ROLES_PLATAFORMA,
-  type ClaveAsignada, type EstadoAcceso, type Usuario,
+  aplicarCambio, asignarClavesTemporales, cambiarRolesMasivo, catalogos, estadoAcceso, excluirMisiones, guardarUsuario, incluirMisiones, invitar, listarUsuarios, misionesExcluidas, renombrarUnidad, ROLES_PLATAFORMA,
+  type CambioRoles, type ClaveAsignada, type EstadoAcceso, type Usuario,
 } from '../../data/usuarios'
 import ControlNav from './ControlNav'
 import { urlRetorno } from '../../lib/supabase'
@@ -320,6 +320,88 @@ function MisionesRuta({ personas, alTerminar, alCerrar }: { personas: Usuario[];
   )
 }
 
+// Cambio masivo de roles BEL para las personas seleccionadas. No borra avance: la ruta se recalcula con los roles nuevos.
+function CambiarRoles({ personas, cat, alTerminar, alCerrar }: { personas: Usuario[]; cat: Catalogos; alTerminar: () => void; alCerrar: () => void }) {
+  const [c, setC] = useState<CambioRoles>({ principal: null, conservarAnterior: false, modoExtra: 'igual', extras: [] })
+  const [trabajando, setTrabajando] = useState(false)
+  const [hechos, setHechos] = useState(0)
+  const [aviso, setAviso] = useState<{ ok: boolean; t: string } | null>(null)
+  const nombre = (id: string | null) => cat.roles.find((r) => r.id === id)?.nombre ?? '—'
+  const vista = personas.map((u) => ({ u, d: aplicarCambio(u, c) }))
+  const cambian = vista.filter(({ u, d }) => u.rol_bel_id !== d.rol_bel_id || [...u.roles_bel_extra].sort().join() !== [...d.roles_bel_extra].sort().join())
+  const rolesTxt = (x: Usuario) => [nombre(x.rol_bel_id), ...x.roles_bel_extra.map(nombre)].join(' + ')
+  const aplicar = async () => {
+    setAviso(null)
+    if (!cambian.length) return setAviso({ ok: false, t: 'Con estas opciones nadie cambia. Elige un rol principal o roles adicionales.' })
+    if (!window.confirm(`¿Cambiar los roles de ${cambian.length} ${cambian.length === 1 ? 'persona' : 'personas'}? Su avance se conserva.`)) return
+    setTrabajando(true); setHechos(0)
+    try {
+      const r = await cambiarRolesMasivo(personas, c, setHechos)
+      setAviso({ ok: !r.errores.length, t: `Listo: ${r.cambiados} ${r.cambiados === 1 ? 'persona actualizada' : 'personas actualizadas'}${r.sinCambio ? `, ${r.sinCambio} ya tenían esos roles` : ''}.`
+        + (r.errores.length ? ` ${r.errores.length} con error: ${r.errores.map((e) => `${e.correo} (${e.detalle})`).join('; ')}` : '') })
+      alTerminar()
+    } catch (e) { setAviso({ ok: false, t: (e as Error).message }) }
+    setTrabajando(false)
+  }
+  const familias = [...new Set(cat.roles.map((r) => r.familia))]
+  return (
+    <div className="mt-4 rounded-2xl border-2 border-dagrd-navy/15 bg-white p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="font-black">Cambiar rol en BEL · {personas.length} {personas.length === 1 ? 'persona' : 'personas'}</h3>
+          <p className="text-xs text-dagrd-navy/70">No se borra ningún avance: la ruta de cada persona se recalcula con sus roles nuevos y lo que ya tenía aprobado se conserva. Cada cambio queda en la auditoría.</p>
+        </div>
+        <button onClick={alCerrar} className="text-sm font-bold text-dagrd-navy/60 hover:underline">Cerrar</button>
+      </div>
+      <div className="mt-3 grid gap-4 sm:grid-cols-2">
+        <label className="text-sm font-bold">Rol principal
+          <select className={campo} value={c.principal ?? ''} onChange={(e) => setC({ ...c, principal: e.target.value || null })}>
+            <option value="">No cambiar</option>
+            {familias.map((f) => <optgroup key={f} label={f}>{cat.roles.filter((r) => r.familia === f).map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>)}</optgroup>)}
+          </select>
+          {c.principal && <span className="mt-2 flex items-center gap-2 font-normal"><input type="checkbox" className="h-4 w-4 accent-[#00394b]" checked={c.conservarAnterior}
+            onChange={(e) => setC({ ...c, conservarAnterior: e.target.checked })} />Conservar el rol principal anterior como adicional</span>}
+        </label>
+        <label className="text-sm font-bold">Roles adicionales
+          <select className={campo} value={c.modoExtra} onChange={(e) => setC({ ...c, modoExtra: e.target.value as CambioRoles['modoExtra'] })}>
+            <option value="igual">No cambiar</option>
+            <option value="agregar">Agregar los marcados</option>
+            <option value="quitar">Quitar los marcados</option>
+            <option value="reemplazar">Dejar solo los marcados</option>
+          </select>
+        </label>
+      </div>
+      {c.modoExtra !== 'igual' && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {cat.roles.map((r) => {
+            const on = c.extras.includes(r.id)
+            return (
+              <label key={r.id} className={`flex min-h-[36px] cursor-pointer items-center gap-2 rounded-pill border px-3 text-xs ${on ? 'border-dagrd-navy bg-dagrd-azul/10 font-bold' : 'border-dagrd-navy/20'}`}>
+                <input type="checkbox" className="h-4 w-4 accent-[#00394b]" checked={on}
+                  onChange={(e) => setC({ ...c, extras: e.target.checked ? [...c.extras, r.id] : c.extras.filter((x) => x !== r.id) })} />{r.nombre}
+              </label>
+            )
+          })}
+          {c.modoExtra === 'reemplazar' && !c.extras.length && <p className="w-full text-xs text-orange-800">Sin roles marcados, las personas quedan solo con su rol principal.</p>}
+        </div>
+      )}
+      <div className="mt-4 rounded-xl bg-[#efefed] p-3 text-sm">
+        <p className="font-bold">Vista previa: {cambian.length} {cambian.length === 1 ? 'persona cambia' : 'personas cambian'}{personas.length - cambian.length ? ` · ${personas.length - cambian.length} quedan igual` : ''}</p>
+        {cambian.length > 0 && (
+          <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto text-xs">
+            {cambian.slice(0, 200).map(({ u, d }) => (
+              <li key={u.correo}><span className="font-bold">{u.nombre}</span>: <span className="text-dagrd-navy/60 line-through">{rolesTxt(u)}</span> → <span className="font-bold text-dagrd-petroleo">{rolesTxt(d)}</span></li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {aviso && <p role={aviso.ok ? 'status' : 'alert'} className={`mt-2 rounded-xl p-2 text-sm ${aviso.ok ? 'bg-dagrd-petroleo/10 text-dagrd-petroleo' : 'bg-red-50 text-red-800'}`}>{aviso.t}</p>}
+      <button onClick={aplicar} disabled={trabajando || !cambian.length} className="boton-secundario mt-3 min-h-[40px]">
+        {trabajando ? `Guardando… ${hechos} de ${cambian.length}` : `Aplicar a ${cambian.length} ${cambian.length === 1 ? 'persona' : 'personas'}`}</button>
+    </div>
+  )
+}
+
 export default function Usuarios() {
   const [usuarios, setUsuarios] = useState<Usuario[] | null>(null)
   const [cat, setCat] = useState<Catalogos | null>(null)
@@ -333,6 +415,7 @@ export default function Usuarios() {
   const [enviando, setEnviando] = useState(false)
   const [claves, setClaves] = useState<string[] | null>(null)
   const [rutaPanel, setRutaPanel] = useState<string[] | null>(null)
+  const [rolesPanel, setRolesPanel] = useState<string[] | null>(null)
   const [excluidas, setExcluidas] = useState<Map<string, string[]>>(new Map())
 
   const cargar = useCallback(() => {
@@ -395,11 +478,14 @@ export default function Usuarios() {
           <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-dagrd-amarillo/25 p-3">
             <p className="text-sm font-bold">{elegidos.length} seleccionadas</p>
             <button onClick={enviarInvitaciones} disabled={enviando} className="boton-secundario min-h-[40px]">{enviando ? 'Enviando…' : 'Enviar invitación por correo'}</button>
-            <button onClick={() => setClaves(elegidos)} className="boton-fantasma min-h-[40px]">Asignar contraseña temporal</button>
-            <button onClick={() => { setClaves(null); setRutaPanel(elegidos) }} className="boton-fantasma min-h-[40px]">Misiones de la ruta</button>
+            <button onClick={() => { setRutaPanel(null); setRolesPanel(null); setClaves(elegidos) }} className="boton-fantasma min-h-[40px]">Asignar contraseña temporal</button>
+            <button onClick={() => { setClaves(null); setRutaPanel(null); setRolesPanel(elegidos) }} className="boton-fantasma min-h-[40px]">Cambiar rol</button>
+            <button onClick={() => { setClaves(null); setRolesPanel(null); setRutaPanel(elegidos) }} className="boton-fantasma min-h-[40px]">Misiones de la ruta</button>
             <p className="text-xs text-dagrd-navy/70">Si el correo no llega, usa la contraseña temporal y entrégala por WhatsApp, Teams o en persona.</p>
           </div>
         )}
+        {cat && rolesPanel && <CambiarRoles key={rolesPanel.join()} cat={cat} personas={(usuarios ?? []).filter((u) => rolesPanel.includes(u.correo))}
+          alTerminar={cargar} alCerrar={() => setRolesPanel(null)} />}
         {rutaPanel && <MisionesRuta key={rutaPanel.join()} personas={(usuarios ?? []).filter((u) => rutaPanel.includes(u.correo))}
           alTerminar={cargar} alCerrar={() => setRutaPanel(null)} />}
         {claves && <ClavesTemporales key={claves.join()} correos={claves} alTerminar={() => { setElegidos([]); cargar() }} alCerrar={() => setClaves(null)} />}

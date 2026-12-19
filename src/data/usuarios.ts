@@ -94,3 +94,35 @@ export async function excluirMisiones(perfiles: string[], modulos: string[], mot
 export async function incluirMisiones(perfiles: string[], modulos: string[], motivo: string) {
   return ok(await supabase.rpc('incluir_misiones', { p_perfiles: perfiles, p_modulos: modulos, p_motivo: motivo })) as number
 }
+
+// ───────── Cambio masivo de roles BEL (no toca el avance: la ruta se recalcula con los roles nuevos) ─────────
+export interface CambioRoles {
+  principal: string | null            // null = no cambiar
+  conservarAnterior: boolean          // el principal anterior pasa a ser adicional
+  modoExtra: 'igual' | 'agregar' | 'quitar' | 'reemplazar'
+  extras: string[]
+}
+export function aplicarCambio(u: Usuario, c: CambioRoles): Usuario {
+  const principal = c.principal ?? u.rol_bel_id
+  let extras = [...u.roles_bel_extra]
+  if (c.modoExtra === 'agregar') extras = [...extras, ...c.extras]
+  else if (c.modoExtra === 'quitar') extras = extras.filter((x) => !c.extras.includes(x))
+  else if (c.modoExtra === 'reemplazar') extras = [...c.extras]
+  if (c.conservarAnterior && c.principal && u.rol_bel_id && u.rol_bel_id !== c.principal) extras.push(u.rol_bel_id)
+  extras = [...new Set(extras)].filter((x) => x !== principal)
+  return { ...u, rol_bel_id: principal, roles_bel_extra: extras }
+}
+const igualesRoles = (a: Usuario, b: Usuario) => a.rol_bel_id === b.rol_bel_id && [...a.roles_bel_extra].sort().join() === [...b.roles_bel_extra].sort().join()
+/** Aplica el cambio a cada persona (de a 4 en paralelo). Solo guarda a quien realmente cambia. */
+export async function cambiarRolesMasivo(personas: Usuario[], c: CambioRoles, alAvanzar?: (hechos: number) => void) {
+  const pendientes = personas.map((u) => ({ antes: u, despues: aplicarCambio(u, c) })).filter((x) => !igualesRoles(x.antes, x.despues))
+  const errores: { correo: string; detalle: string }[] = []
+  let hechos = 0
+  for (let i = 0; i < pendientes.length; i += 4) {
+    await Promise.all(pendientes.slice(i, i + 4).map(async ({ despues }) => {
+      try { await guardarUsuario(despues) } catch (e) { errores.push({ correo: despues.correo, detalle: (e as Error).message }) }
+      hechos++; alAvanzar?.(hechos)
+    }))
+  }
+  return { cambiados: pendientes.length - errores.length, sinCambio: personas.length - pendientes.length, errores }
+}
