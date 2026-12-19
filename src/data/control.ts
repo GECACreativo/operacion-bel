@@ -176,6 +176,12 @@ export async function retirar(sesionId: string, perfilId: string) {
   ok(await supabase.from('inscripciones').delete().eq('sesion_id', sesionId).eq('perfil_id', perfilId))
 }
 
+/** Retira varias inscripciones de una sesión (de a 200). Solo se usa con personas sin asistencia registrada. */
+export async function retirarVarios(sesionId: string, perfilIds: string[]) {
+  for (let i = 0; i < perfilIds.length; i += 200)
+    ok(await supabase.from('inscripciones').delete().eq('sesion_id', sesionId).in('perfil_id', perfilIds.slice(i, i + 200)))
+}
+
 export async function registrarAsistencia(sesionId: string, perfilId: string, presente: boolean, motivo?: string) {
   ok(await supabase.rpc('registrar_asistencia', {
     p_sesion: sesionId, p_perfil: perfilId, p_presente: presente, p_mecanismo: 'instructor', p_motivo: motivo ?? null,

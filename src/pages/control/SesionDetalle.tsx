@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
-  candidatos, type Candidato, cambiarEstadoSesion, misionesDe, preinscritosSinCuenta, habilitarActividades, eliminarSesion, historialSesion, quitarHabilitacion, inscribir, listarInscritos, obtenerSesion, registrarAsistencia, reprogramarSesion, retirar,
+  candidatos, type Candidato, cambiarEstadoSesion, misionesDe, preinscritosSinCuenta, habilitarActividades, eliminarSesion, historialSesion, quitarHabilitacion, inscribir, listarInscritos, obtenerSesion, registrarAsistencia, reprogramarSesion, retirar, retirarVarios,
   suspenderSesion, type CambioEstado, type Inscrito, type SesionControl,
 } from '../../data/control'
 import { MODULOS } from '../../data/modulos'
@@ -340,6 +340,102 @@ function Inscribir({ sesion, inscritos, alInscribir }: { sesion: SesionControl; 
   )
 }
 
+// Retiro masivo: solo personas sin asistencia registrada ni habilitación manual (no se pierde ningún registro)
+function RetirarInscritos({ sesion, inscritos, alRetirar }: { sesion: SesionControl; inscritos: Inscrito[]; alRetirar: () => void }) {
+  const [abierto, setAbierto] = useState(false)
+  const [busqueda, setBusqueda] = useState('')
+  const [rol, setRol] = useState('')
+  const [pegar, setPegar] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [elegidos, setElegidos] = useState<string[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [trabajando, setTrabajando] = useState(false)
+  const retirables = inscritos.filter((i) => i.presente === null && !i.habilitada)
+  const protegidos = inscritos.length - retirables.length
+  const q = busqueda.trim().toLowerCase()
+  const filtrados = retirables.filter((i) => (!q || `${i.nombre} ${i.correo} ${i.rol ?? ''}`.toLowerCase().includes(q)) && (!rol || (i.rol ?? 'Sin rol BEL') === rol))
+  const roles = [...new Set(retirables.map((i) => i.rol ?? 'Sin rol BEL'))].sort()
+  const todosVisibles = filtrados.length > 0 && filtrados.every((i) => elegidos.includes(i.perfil_id))
+  const marcarVisibles = (si: boolean) => setElegidos(si ? [...new Set([...elegidos, ...filtrados.map((i) => i.perfil_id)])] : elegidos.filter((id) => !filtrados.some((i) => i.perfil_id === id)))
+  const aplicarPegado = () => {
+    const correos = (pegar ?? '').toLowerCase().match(/[^\s,;<>]+@[^\s,;<>]+/g) ?? []
+    const porCorreo = new Map(retirables.map((i) => [i.correo.toLowerCase(), i.perfil_id]))
+    const hallados = correos.map((c) => porCorreo.get(c)).filter(Boolean) as string[]
+    setElegidos([...new Set([...elegidos, ...hallados])])
+    const ignorados = correos.length - hallados.length
+    setAviso(`${hallados.length} ${hallados.length === 1 ? 'persona seleccionada' : 'personas seleccionadas'}${ignorados ? `; ${ignorados} correos no están inscritos o ya tienen asistencia registrada` : ''}.`)
+    setPegar(null)
+  }
+  const validos = elegidos.filter((id) => retirables.some((i) => i.perfil_id === id))
+  const guardar = async () => {
+    setError(null)
+    if (!window.confirm(`¿Retirar a ${validos.length} ${validos.length === 1 ? 'persona' : 'personas'} de esta sesión? Podrás volver a inscribirlas.`)) return
+    setTrabajando(true)
+    try { await retirarVarios(sesion.id, validos); setAviso(`Listo: ${validos.length} ${validos.length === 1 ? 'persona retirada' : 'personas retiradas'} de la sesión.`); setElegidos([]); alRetirar() }
+    catch (e) { setError((e as Error).message) }
+    setTrabajando(false)
+  }
+  const sel = 'min-h-[40px] w-full rounded-xl border border-dagrd-navy/20 bg-white px-2 text-sm'
+  if (!inscritos.length) return null
+  return (
+    <section className="tarjeta p-6" aria-labelledby="t-retirar">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="t-retirar" className="text-xl font-black">Retirar inscritos</h2>
+        <button type="button" onClick={() => setAbierto(!abierto)} aria-expanded={abierto} className="text-sm font-bold text-dagrd-azul hover:underline">{abierto ? 'Cerrar' : 'Abrir'}</button>
+      </div>
+      <p className="mt-1 text-sm text-dagrd-navy/70">Solo se pueden retirar quienes no tienen asistencia registrada ni habilitación manual: así no se pierde ningún registro.</p>
+      {aviso && !abierto && <p role="status" className="mt-2 rounded-xl bg-dagrd-petroleo/10 p-2 text-xs font-bold text-dagrd-petroleo">{aviso}</p>}
+      {abierto && (
+        <>
+          {protegidos > 0 && <p className="mt-2 text-xs text-dagrd-navy/60">{protegidos} {protegidos === 1 ? 'inscrito no aparece porque ya tiene' : 'inscritos no aparecen porque ya tienen'} asistencia registrada o habilitación.</p>}
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre, correo o rol" aria-label="Buscar inscritos" className={sel + ' px-3'} />
+            <select className={sel} value={rol} onChange={(e) => setRol(e.target.value)} aria-label="Filtrar por rol principal">
+              <option value="">Todos los roles</option>{roles.map((o) => <option key={o}>{o}</option>)}
+            </select>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+            {filtrados.length > 0 ? (
+              <label className="flex min-h-[40px] cursor-pointer items-center gap-2 font-bold">
+                <input type="checkbox" className="h-5 w-5 accent-[#00394b]" checked={todosVisibles} onChange={(e) => marcarVisibles(e.target.checked)} />
+                Seleccionar los {filtrados.length} que se ven
+              </label>
+            ) : <span />}
+            <button type="button" onClick={() => { setPegar(pegar === null ? '' : null); setAviso(null) }} className="font-bold text-dagrd-azul hover:underline">
+              {pegar === null ? 'Pegar lista de correos' : 'Cerrar'}</button>
+          </div>
+          {pegar !== null && (
+            <div className="mt-2 rounded-2xl bg-[#f7f7f5] p-3">
+              <label className="text-xs font-bold">Pega los correos (de Excel, un correo por línea o separados por comas)
+                <textarea value={pegar} onChange={(e) => setPegar(e.target.value)} rows={4} className="mt-1 block w-full rounded-xl border border-dagrd-navy/20 bg-white p-2 text-sm" />
+              </label>
+              <button type="button" onClick={aplicarPegado} disabled={!pegar.trim()} className="boton-secundario mt-2 min-h-[36px]">Seleccionar estos correos</button>
+            </div>
+          )}
+          {aviso && <p role="status" className="mt-2 rounded-xl bg-dagrd-petroleo/10 p-2 text-xs font-bold text-dagrd-petroleo">{aviso}</p>}
+          {filtrados.length === 0 && <p className="mt-3 text-sm text-dagrd-navy/70">{retirables.length ? 'Nadie cumple estos filtros.' : 'Nadie se puede retirar: todos tienen asistencia registrada o habilitación.'}</p>}
+          <ul className="mt-3 max-h-80 divide-y divide-dagrd-navy/10 overflow-y-auto">
+            {filtrados.map((i) => (
+              <li key={i.perfil_id}>
+                <label className="flex min-h-[48px] cursor-pointer items-center gap-3 py-2">
+                  <input type="checkbox" className="h-5 w-5 accent-[#00394b]" checked={elegidos.includes(i.perfil_id)}
+                    onChange={(e) => setElegidos(e.target.checked ? [...elegidos, i.perfil_id] : elegidos.filter((x) => x !== i.perfil_id))} />
+                  <span className="min-w-0"><span className="block text-sm font-bold">{i.nombre}</span>
+                    <span className="block truncate text-xs text-dagrd-navy/60">{i.rol ?? 'Sin rol BEL'} · {i.correo}</span></span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+          <button onClick={guardar} disabled={!validos.length || trabajando} className="boton-secundario mt-4">
+            {trabajando ? 'Retirando…' : `Retirar ${validos.length || ''} ${validos.length === 1 ? 'persona' : 'personas'}`}
+          </button>
+        </>
+      )}
+    </section>
+  )
+}
+
 const campo = 'mt-1 block min-h-[44px] w-full rounded-xl border border-dagrd-navy/20 bg-white px-3 text-sm'
 const ETIQUETA_ESTADO: Record<string, string> = { programada: 'Programada', realizada: 'Realizada', suspendida: 'Suspendida', cancelada: 'Cancelada' }
 
@@ -642,6 +738,7 @@ export default function SesionDetalle() {
         </section>
         <div className="space-y-6">
           {gestiona && activa && <Inscribir sesion={sesion} inscritos={inscritos} alInscribir={cargar} />}
+          {gestiona && <RetirarInscritos sesion={sesion} inscritos={inscritos} alRetirar={cargar} />}
           <Historial id={sesion.id} version={version} />
         </div>
       </div>
