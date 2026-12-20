@@ -197,6 +197,135 @@ function FilaAsistencia({ i, sesion, modulo, alCambiar, puedeRetirar }: {
   )
 }
 
+// Asistencia masiva: marca «Asistió» o «No asistió» a varias personas. Cambiar un registro ya hecho exige motivo (queda en la auditoría).
+function AsistenciaMasiva({ sesion, inscritos, alTerminar }: { sesion: SesionControl; inscritos: Inscrito[]; alTerminar: () => void }) {
+  const { perfil, esGestor, recargar } = useEstado()
+  const [abierto, setAbierto] = useState(false)
+  const [busqueda, setBusqueda] = useState('')
+  const [fi, setFi] = useState({ estado: 'pend' as 'pend' | 'si' | 'no' | '', rol: '', compania: '' })
+  const [pegar, setPegar] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<{ ok: boolean; t: string } | null>(null)
+  const [elegidos, setElegidos] = useState<string[]>([])
+  const [motivo, setMotivo] = useState('')
+  const [trabajando, setTrabajando] = useState<{ hechos: number; total: number } | null>(null)
+  if (sesion.estado === 'cancelada' || !inscritos.length) return null
+  const marcables = inscritos.filter((i) => esGestor || i.perfil_id !== perfil?.id) // la propia asistencia la registra otro instructor
+  const q = busqueda.trim().toLowerCase()
+  const est = (i: Inscrito) => (i.presente === null ? 'pend' : i.presente ? 'si' : 'no')
+  const filtrados = marcables.filter((i) => (!q || `${i.nombre} ${i.correo} ${i.rol ?? ''}`.toLowerCase().includes(q))
+    && (!fi.estado || est(i) === fi.estado) && (!fi.rol || (i.rol ?? 'Sin rol BEL') === fi.rol) && (!fi.compania || (i.compania ?? 'Sin compañía') === fi.compania))
+  const opciones = (f: (i: Inscrito) => string) => [...new Set(marcables.map(f))].sort()
+  const todosVisibles = filtrados.length > 0 && filtrados.every((i) => elegidos.includes(i.perfil_id))
+  const marcarVisibles = (si: boolean) => setElegidos(si ? [...new Set([...elegidos, ...filtrados.map((i) => i.perfil_id)])] : elegidos.filter((id) => !filtrados.some((i) => i.perfil_id === id)))
+  const aplicarPegado = () => {
+    const correos = (pegar ?? '').toLowerCase().match(/[^\s,;<>]+@[^\s,;<>]+/g) ?? []
+    const porCorreo = new Map(marcables.map((i) => [i.correo.toLowerCase(), i.perfil_id]))
+    const hallados = correos.map((c) => porCorreo.get(c)).filter(Boolean) as string[]
+    setElegidos([...new Set([...elegidos, ...hallados])])
+    const ignorados = correos.length - hallados.length
+    setAviso({ ok: true, t: `${hallados.length} ${hallados.length === 1 ? 'persona seleccionada' : 'personas seleccionadas'}${ignorados ? `; ${ignorados} correos no están inscritos en esta sesión` : ''}.` })
+    setPegar(null)
+  }
+  const sel = marcables.filter((i) => elegidos.includes(i.perfil_id))
+  const cambian = (presente: boolean) => sel.filter((i) => i.presente !== null && i.presente !== presente)
+  const marcar = async (presente: boolean) => {
+    setAviso(null)
+    const objetivo = sel.filter((i) => i.presente !== presente) // quienes ya tienen ese valor no se tocan
+    if (!objetivo.length) return setAviso({ ok: false, t: `Todas las personas seleccionadas ya tienen «${presente ? 'Asistió' : 'No asistió'}».` })
+    const corr = cambian(presente)
+    if (corr.length && !motivo.trim()) return setAviso({ ok: false, t: `${corr.length} ${corr.length === 1 ? 'persona ya tenía' : 'personas ya tenían'} la asistencia registrada al contrario. Escribe el motivo de la corrección.` })
+    if (!window.confirm(`¿Marcar «${presente ? 'Asistió' : 'No asistió'}» a ${objetivo.length} ${objetivo.length === 1 ? 'persona' : 'personas'}?${corr.length ? ` ${corr.length} son correcciones.` : ''}`)) return
+    const errores: string[] = []
+    let hechos = 0
+    setTrabajando({ hechos: 0, total: objetivo.length })
+    for (let k = 0; k < objetivo.length; k += 4) {
+      await Promise.all(objetivo.slice(k, k + 4).map(async (i) => {
+        try { await registrarAsistencia(sesion.id, i.perfil_id, presente, i.presente !== null ? motivo.trim() : undefined) }
+        catch (e) { errores.push(`${i.nombre} (${(e as Error).message})`) }
+        hechos++; setTrabajando({ hechos, total: objetivo.length })
+      }))
+    }
+    setTrabajando(null)
+    setAviso({ ok: !errores.length, t: `Listo: ${objetivo.length - errores.length} ${objetivo.length - errores.length === 1 ? 'persona marcada' : 'personas marcadas'} con «${presente ? 'Asistió' : 'No asistió'}».${errores.length ? ` ${errores.length} con error: ${errores.join('; ')}` : ''}` })
+    setElegidos([]); setMotivo(''); alTerminar()
+    if (objetivo.some((i) => i.perfil_id === perfil?.id)) recargar()
+  }
+  const caja = 'min-h-[40px] w-full rounded-xl border border-dagrd-navy/20 bg-white px-2 text-sm'
+  const correcciones = Math.max(cambian(true).length, cambian(false).length)
+  return (
+    <div className="mt-3 rounded-2xl border-2 border-dagrd-navy/10 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-bold">Marcar asistencia a varias personas</p>
+        <button type="button" onClick={() => setAbierto(!abierto)} aria-expanded={abierto} className="text-sm font-bold text-dagrd-azul hover:underline">{abierto ? 'Cerrar' : 'Abrir'}</button>
+      </div>
+      {aviso && !abierto && <p role="status" className="mt-2 rounded-xl bg-dagrd-petroleo/10 p-2 text-xs font-bold text-dagrd-petroleo">{aviso.t}</p>}
+      {abierto && (
+        <>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <select className={caja} value={fi.estado} onChange={(e) => setFi({ ...fi, estado: e.target.value as typeof fi.estado })} aria-label="Filtrar por asistencia">
+              <option value="pend">Sin registrar</option><option value="si">Asistió</option><option value="no">No asistió</option><option value="">Todos</option>
+            </select>
+            <select className={caja} value={fi.compania} onChange={(e) => setFi({ ...fi, compania: e.target.value })} aria-label="Filtrar por compañía">
+              <option value="">Todas las compañías</option>{opciones((i) => i.compania ?? 'Sin compañía').map((o) => <option key={o}>{o}</option>)}
+            </select>
+            <select className={caja} value={fi.rol} onChange={(e) => setFi({ ...fi, rol: e.target.value })} aria-label="Filtrar por rol principal">
+              <option value="">Todos los roles</option>{opciones((i) => i.rol ?? 'Sin rol BEL').map((o) => <option key={o}>{o}</option>)}
+            </select>
+            <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre, correo o rol" aria-label="Buscar inscritos" className={`${caja} px-3 sm:col-span-3`} />
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+            {filtrados.length > 0 ? (
+              <label className="flex min-h-[40px] cursor-pointer items-center gap-2 font-bold">
+                <input type="checkbox" className="h-5 w-5 accent-[#00394b]" checked={todosVisibles} onChange={(e) => marcarVisibles(e.target.checked)} />
+                Seleccionar los {filtrados.length} que se ven
+              </label>
+            ) : <span />}
+            <button type="button" onClick={() => { setPegar(pegar === null ? '' : null); setAviso(null) }} className="font-bold text-dagrd-azul hover:underline">
+              {pegar === null ? 'Pegar lista de correos' : 'Cerrar'}</button>
+          </div>
+          {pegar !== null && (
+            <div className="mt-2 rounded-2xl bg-[#f7f7f5] p-3">
+              <label className="text-xs font-bold">Pega los correos (de Excel, un correo por línea o separados por comas)
+                <textarea value={pegar} onChange={(e) => setPegar(e.target.value)} rows={4} className="mt-1 block w-full rounded-xl border border-dagrd-navy/20 bg-white p-2 text-sm" />
+              </label>
+              <button type="button" onClick={aplicarPegado} disabled={!pegar.trim()} className="boton-secundario mt-2 min-h-[36px]">Seleccionar estos correos</button>
+            </div>
+          )}
+          {filtrados.length === 0 && <p className="mt-2 text-sm text-dagrd-navy/70">Nadie cumple estos filtros.</p>}
+          <ul className="mt-2 max-h-72 divide-y divide-dagrd-navy/10 overflow-y-auto">
+            {filtrados.map((i) => (
+              <li key={i.perfil_id}>
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-3 py-1.5">
+                  <input type="checkbox" className="h-5 w-5 accent-[#00394b]" checked={elegidos.includes(i.perfil_id)}
+                    onChange={(e) => setElegidos(e.target.checked ? [...elegidos, i.perfil_id] : elegidos.filter((x) => x !== i.perfil_id))} />
+                  <span className="min-w-0 flex-1"><span className="block text-sm font-bold">{i.nombre}</span>
+                    <span className="block truncate text-xs text-dagrd-navy/60">{i.rol ?? 'Sin rol BEL'}{i.compania ? ` · ${i.compania}` : ''} · {i.correo}</span></span>
+                  <span className={`rounded-pill px-2 py-0.5 text-[11px] font-bold ${i.presente === null ? 'bg-[#efefed]' : i.presente ? 'bg-dagrd-petroleo text-white' : 'bg-orange-100 text-orange-800'}`}>
+                    {i.presente === null ? 'Sin registrar' : i.presente ? 'Asistió' : 'No asistió'}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {correcciones > 0 && (
+            <label className="mt-2 block text-sm"><span className="font-bold">Motivo de la corrección</span>
+              <span className="block text-xs text-dagrd-navy/70">Algunas personas seleccionadas ya tienen asistencia registrada. Si cambias su valor, el motivo queda en la auditoría.</span>
+              <input value={motivo} onChange={(e) => setMotivo(e.target.value)} className={`${caja} mt-1 px-3`} placeholder="Ej.: se registró por error" />
+            </label>
+          )}
+          {aviso && <p role={aviso.ok ? 'status' : 'alert'} className={`mt-2 rounded-xl p-2 text-sm ${aviso.ok ? 'bg-dagrd-petroleo/10 text-dagrd-petroleo' : 'bg-red-50 text-red-800'}`}>{aviso.t}</p>}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button onClick={() => marcar(true)} disabled={!sel.length || !!trabajando} className="min-h-[40px] rounded-pill bg-dagrd-petroleo px-4 text-sm font-bold text-white disabled:opacity-50">
+              Asistió ({sel.length})</button>
+            <button onClick={() => marcar(false)} disabled={!sel.length || !!trabajando} className="min-h-[40px] rounded-pill bg-orange-100 px-4 text-sm font-bold text-orange-800 disabled:opacity-50">
+              No asistió ({sel.length})</button>
+            {trabajando && <span role="status" className="text-sm font-bold">Guardando… {trabajando.hechos} de {trabajando.total}</span>}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function Inscribir({ sesion, inscritos, alInscribir }: { sesion: SesionControl; inscritos: Inscrito[]; alInscribir: () => void }) {
   const [lista, setLista] = useState<Candidato[] | null>(null)
   const [busqueda, setBusqueda] = useState('')
@@ -735,6 +864,7 @@ export default function SesionDetalle() {
               </div>
             </div>
           )}
+          <AsistenciaMasiva sesion={sesion} inscritos={inscritos} alTerminar={cargar} />
           {inscritos.length === 0
             ? <p className="mt-4 text-sm text-dagrd-navy/70">Todavía no hay participantes inscritos.</p>
             : <ul className="mt-2 divide-y divide-dagrd-navy/10">
