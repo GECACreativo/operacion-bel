@@ -195,9 +195,10 @@ function ClavesTemporales({ correos, alTerminar, alCerrar }: { correos: string[]
   const [trabajando, setTrabajando] = useState(false)
   const [copiado, setCopiado] = useState<string | null>(null)
   const [hechos, setHechos] = useState(0)
+  const [pedirCambio, setPedirCambio] = useState(false)
   const enlace = urlRetorno()
   const mensaje = (r: ClaveAsignada) =>
-    `Hola${r.nombre ? ` ${r.nombre.split(' ')[0]}` : ''}, ya tienes acceso a Operación BEL.\nIngresa en ${enlace}\nUsuario: ${r.correo}\nContraseña temporal: ${r.clave}\nAl entrar te pedirá crear tu propia contraseña.`
+    `Hola${r.nombre ? ` ${r.nombre.split(' ')[0]}` : ''}, ya tienes acceso a Operación BEL.\nIngresa en ${enlace}\nUsuario: ${r.correo}\nContraseña temporal: ${r.clave}${pedirCambio ? '\nAl entrar te pedirá crear tu propia contraseña.' : ''}`
   const copiar = async (texto: string, id: string) => {
     try { await navigator.clipboard.writeText(texto); setCopiado(id); setTimeout(() => setCopiado(null), 2000) } catch { /* sin portapapeles */ }
   }
@@ -205,7 +206,7 @@ function ClavesTemporales({ correos, alTerminar, alCerrar }: { correos: string[]
     setError(null)
     if (modo === 'misma' && misma.trim().length < 8) return setError('La contraseña debe tener al menos 8 caracteres.')
     setTrabajando(true)
-    try { setRes(await asignarClavesTemporales(correos, modo === 'misma' ? misma.trim() : undefined, setHechos)); alTerminar() }
+    try { setRes(await asignarClavesTemporales(correos, modo === 'misma' ? misma.trim() : undefined, setHechos, pedirCambio)); alTerminar() }
     catch (e) { setError((e as Error).message) }
     setTrabajando(false)
   }
@@ -215,7 +216,7 @@ function ClavesTemporales({ correos, alTerminar, alCerrar }: { correos: string[]
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="font-black">Contraseña temporal · {correos.length} {correos.length === 1 ? 'persona' : 'personas'}</h3>
-          <p className="text-xs text-dagrd-navy/70">Úsala si el correo no llega. La persona entra con su correo y esta contraseña, y la plataforma le pide crear una propia.</p>
+          <p className="text-xs text-dagrd-navy/70">Úsala si el correo no llega. La persona entra con su correo y esta contraseña; si lo marcas abajo, la plataforma le pide crear una propia al entrar.</p>
         </div>
         <button onClick={alCerrar} className="text-sm font-bold text-dagrd-navy/60 hover:underline">Cerrar</button>
       </div>
@@ -229,6 +230,8 @@ function ClavesTemporales({ correos, alTerminar, alCerrar }: { correos: string[]
             {modo === 'misma' && <input value={misma} onChange={(e) => setMisma(e.target.value)} placeholder="Mínimo 8 caracteres" aria-label="Contraseña temporal"
               className="ml-6 block min-h-[40px] w-64 rounded-xl border border-dagrd-navy/20 px-3 font-mono" />}
           </fieldset>
+          <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 h-4 w-4 accent-[#00394b]" checked={pedirCambio} onChange={(e) => setPedirCambio(e.target.checked)} />
+            <span><span className="font-bold">Pedir que la cambie al ingresar por primera vez</span> <span className="text-dagrd-navy/60">— si no se marca, la persona entra directo con esta contraseña (podrá cambiarla luego en «¿Olvidaste tu contraseña?»).</span></span></label>
           <p className="mt-3 text-xs text-dagrd-navy/70">Si la persona ya tenía contraseña, se reemplaza. Queda registrado en la auditoría.</p>
           {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
           <button onClick={asignar} disabled={trabajando} className="boton-secundario mt-3">{trabajando ? `Asignando… ${hechos} de ${correos.length}` : 'Asignar contraseña temporal'}</button>
