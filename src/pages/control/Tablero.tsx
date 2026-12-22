@@ -16,6 +16,7 @@ interface Persona {
 }
 interface Evaluacion { intentos: number; aprobado: boolean; mejor: number }
 interface Matricula { matriculado: boolean; fecha: string | null; motivo: string | null }
+interface SesionT { id: string; titulo: string | null; inicio: string; estado: string; modulos: string[] }
 
 const ok = (e: EstadoMision) => e === 'aprobada' || e === 'convalidada'
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0)
@@ -119,7 +120,9 @@ export default function Tablero() {
   const [filas, setFilas] = useState<Fila[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { esGestor } = useEstado()
-  const [f, setF] = useState({ compania: '', estacion: '', familia: '', busqueda: '', elite: false, refuerzo: false, matricula: 'si' as 'si' | 'no' | '', mision: '' })
+  const [f, setF] = useState({ compania: '', estacion: '', familia: '', busqueda: '', elite: false, refuerzo: false, matricula: 'si' as 'si' | 'no' | '', mision: '', sesion: '', desde: '', hasta: '' })
+  const [sesiones, setSesiones] = useState<SesionT[]>([])
+  const [inscritosDe, setInscritosDe] = useState<Map<string, Set<string>>>(new Map())
   const [evals, setEvals] = useState<Map<string, Evaluacion>>(new Map())
   const [matr, setMatr] = useState<Map<string, Matricula>>(new Map())
   const [sel, setSel] = useState<string[]>([])
@@ -145,6 +148,19 @@ export default function Tablero() {
   useEffect(() => {
     supabase.rpc('tablero').then(({ data, error }) => { if (error) setError(error.message); else setFilas(data as Fila[]) })
     cargarMatriculas()
+    // Sesiones e inscripciones para filtrar por sesión y por fecha
+    supabase.from('sesiones').select('id, titulo, inicio, estado, modulo_codigo, modulos_extra').order('inicio', { ascending: false }).then(({ data }) =>
+      setSesiones(((data ?? []) as any[]).map((x) => ({ id: x.id, titulo: x.titulo, inicio: x.inicio, estado: x.estado, modulos: [x.modulo_codigo, ...(x.modulos_extra ?? [])] }))))
+    ;(async () => { // por páginas de 1000 (límite del servidor)
+      const m = new Map<string, Set<string>>()
+      for (let desde = 0; ; desde += 1000) {
+        const { data } = await supabase.from('inscripciones').select('sesion_id, perfil_id').order('sesion_id').range(desde, desde + 999)
+        const lote = (data ?? []) as { sesion_id: string; perfil_id: string }[]
+        lote.forEach((i) => { const st = m.get(i.sesion_id) ?? new Set<string>(); st.add(i.perfil_id); m.set(i.sesion_id, st) })
+        if (lote.length < 1000) break
+      }
+      setInscritosDe(m)
+    })()
     supabase.rpc('tablero_cuestionarios').then(({ data }) => setEvals(new Map(((data ?? []) as ({ perfil_id: string; codigo: string } & Evaluacion)[])
       .map((e) => [`${e.perfil_id}|${e.codigo}`, { intentos: e.intentos, aprobado: e.aprobado, mejor: Number(e.mejor) }]))))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -153,13 +169,24 @@ export default function Tablero() {
   const ev = (id: string, c = f.mision) => evals.get(`${id}|${c}`)
 
   const todas = useMemo(() => agrupar(filas ?? []), [filas])
+  // Fechas en hora de Colombia (las sesiones se guardan en UTC)
+  const diaLocal = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' })
+  const sesionesRango = sesiones.filter((x) => (!f.desde || diaLocal(x.inicio) >= f.desde) && (!f.hasta || diaLocal(x.inicio) <= f.hasta))
+  const sesionSel = sesiones.find((x) => x.id === f.sesion)
+  const filtraPorSesion = !!f.sesion || !!f.desde || !!f.hasta
+  const enSesiones = useMemo(() => {
+    const st = new Set<string>()
+    ;(f.sesion ? sesiones.filter((x) => x.id === f.sesion) : sesionesRango).forEach((x) => inscritosDe.get(x.id)?.forEach((id) => st.add(id)))
+    return st
+  }, [f.sesion, f.desde, f.hasta, sesiones, inscritosDe]) // eslint-disable-line react-hooks/exhaustive-deps
+  const nombreSesion = (x: SesionT) => `${new Date(x.inicio).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Bogota' })} · ${x.titulo || x.modulos.join(', ')}${x.estado === 'cancelada' || x.estado === 'suspendida' ? ` (${x.estado})` : ''}`
   const opciones = (k: 'compania' | 'estacion' | 'familia') => [...new Set(todas.map((p) => p[k]))].sort()
   const q = f.busqueda.trim().toLowerCase()
   const personas = todas.filter((p) => (!f.compania || p.compania === f.compania) && (!f.estacion || p.estacion === f.estacion)
     && (!f.familia || p.familia === f.familia) && (!f.elite || p.elite) && (!f.refuerzo || p.refuerzo.length > 0)
     && (!q || `${p.nombre} ${p.correo} ${p.rol}`.toLowerCase().includes(q))
     && (!f.matricula || (f.matricula === 'si') === matriculado(p.id)) && (!soloSel || sel.includes(p.id))
-    && (!f.mision || !!fm(p.id)))
+    && (!f.mision || !!fm(p.id)) && (!filtraPorSesion || enSesiones.has(p.id)))
   const valor = (col: Col, p: Persona): string | number => {
     const x = fm(p.id), e = ev(p.id)
     switch (col) {
@@ -185,7 +212,8 @@ export default function Tablero() {
     </th>
   )
   const ids = new Set(personas.map((p) => p.id))
-  const filasF = (filas ?? []).filter((x) => ids.has(x.perfil_id))
+  // Con una sesión elegida, los indicadores por misión se limitan a las misiones de esa sesión
+  const filasF = (filas ?? []).filter((x) => ids.has(x.perfil_id) && (!sesionSel || sesionSel.modulos.includes(x.codigo)))
   const filasI = f.mision ? filasF.filter((x) => x.codigo === f.mision) : filasF // indicadores de práctica y evaluación
   const presentadas = filasI.map((x) => ev(x.perfil_id, x.codigo)).filter(Boolean) as Evaluacion[]
 
@@ -238,6 +266,18 @@ export default function Tablero() {
             </select>
           </label>
         ))}
+        <label className="text-xs font-bold">Sesión
+          <select className={`${campo} mt-1`} value={f.sesion} onChange={(e) => setF({ ...f, sesion: e.target.value })}>
+            <option value="">{f.desde || f.hasta ? `Todas las del rango (${sesionesRango.length})` : 'Todas'}</option>
+            {sesionesRango.map((x) => <option key={x.id} value={x.id}>{nombreSesion(x)} · {inscritosDe.get(x.id)?.size ?? 0} inscritos</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-bold">Sesiones desde
+          <input type="date" className={`${campo} mt-1`} value={f.desde} max={f.hasta || undefined} onChange={(e) => setF({ ...f, desde: e.target.value, sesion: '' })} />
+        </label>
+        <label className="text-xs font-bold">Sesiones hasta
+          <input type="date" className={`${campo} mt-1`} value={f.hasta} min={f.desde || undefined} onChange={(e) => setF({ ...f, hasta: e.target.value, sesion: '' })} />
+        </label>
         <label className="text-xs font-bold">Buscar
           <input type="search" className={`${campo} mt-1`} value={f.busqueda} onChange={(e) => setF({ ...f, busqueda: e.target.value })} placeholder="Nombre, correo o rol" />
         </label>
@@ -246,6 +286,12 @@ export default function Tablero() {
           <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-[#00394b]" checked={f.refuerzo} onChange={(e) => setF({ ...f, refuerzo: e.target.checked })} />Requieren refuerzo</label>
         </div>
       </div>
+
+      {filtraPorSesion && (
+        <p className="-mt-3 text-xs text-dagrd-navy/70">Se muestran las personas inscritas en {sesionSel ? 'la sesión elegida' : `las ${sesionesRango.length} sesiones del rango de fechas`}.
+          {sesionSel && ` Los indicadores por misión se limitan a sus misiones (${sesionSel.modulos.join(', ')}).`}
+          <button type="button" onClick={() => setF({ ...f, sesion: '', desde: '', hasta: '' })} className="ml-2 font-bold text-dagrd-azul hover:underline">Quitar filtro de sesión y fechas</button></p>
+      )}
 
       {filas === null ? <p role="status">Cargando indicadores…</p> : (
         <>
